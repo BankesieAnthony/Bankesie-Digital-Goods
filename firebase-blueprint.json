@@ -1,0 +1,78 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Stores private user information including email and Pi wallet address.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "piWalletAddress": { "type": "string" },
+        "bio": { "type": "string", "description": "Short user biography" },
+        "profilePicUrl": { "type": "string", "format": "uri", "description": "URL to profile picture" },
+        "externalLinks": { 
+          "type": "array", 
+          "items": { "type": "string" },
+          "description": "List of external website links"
+        },
+        "role": { "type": "string", "enum": ["user", "creator", "admin"] },
+        "viewCount": { "type": "number", "description": "Number of times the profile has been viewed" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role"]
+    },
+    "Product": {
+      "title": "Digital Product",
+      "description": "A digital asset listed on the marketplace.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "price": { "type": "number" },
+        "category": { "type": "string" },
+        "previewUrl": { "type": "string" },
+        "downloadUrl": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "rating": { "type": "number" },
+        "downloadCount": { "type": "number" },
+        "type": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "price", "creatorId"]
+    },
+    "Order": {
+      "title": "Purchase Order",
+      "description": "Records a transaction between a buyer and a creator.",
+      "type": "object",
+      "properties": {
+        "buyerId": { "type": "string" },
+        "productId": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "completed", "failed"] },
+        "piPaymentId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buyerId", "productId", "amount", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Private user information"
+    },
+    "/profiles/{userId}": {
+      "schema": "User",
+      "description": "Public user profile data"
+    },
+    "/products/{productId}": {
+      "schema": "Product",
+      "description": "Marketplace products"
+    },
+    "/orders/{orderId}": {
+      "schema": "Order",
+      "description": "Transaction records"
+    }
+  }
+}

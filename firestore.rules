@@ -1,0 +1,161 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: userId (uid)
+// Fields:
+//   - uid: string (required)
+//   - displayName: string (optional)
+//   - email: string (optional, email format)
+//   - piWalletAddress: string (optional)
+//   - bio: string (optional, < 500 chars)
+//   - profilePicUrl: string (optional, URL)
+//   - externalLinks: list (optional, strings)
+//   - role: string (required, ['user', 'creator', 'admin'])
+//   - createdAt: timestamp (required)
+//
+// Collection: products
+// Document ID: auto-generated
+// Fields:
+//   - title: string (required, < 100 chars)
+//   - description: string (required, < 2000 chars)
+//   - price: number (required, > 0)
+//   - category: string (required)
+//   - previewUrl: string (required, URL)
+//   - downloadUrl: string (required, URL)
+//   - creatorId: string (required, matches auth.uid)
+//   - creatorName: string (required)
+//   - rating: number (optional, 0-5)
+//   - downloadCount: number (optional)
+//   - type: string (required)
+//   - createdAt: timestamp (required)
+//
+// Collection: orders
+// Document ID: auto-generated
+// Fields:
+//   - buyerId: string (required, matches auth.uid)
+//   - productId: string (required)
+//   - amount: number (required)
+//   - status: string (required, ['pending', 'completed', 'failed'])
+//   - piPaymentId: string (optional)
+//   - createdAt: timestamp (required)
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "bankesieanthony@gmail.com" && request.auth.token.email_verified == true));
+    }
+    
+    function isCreator() {
+      return isAuthenticated() && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'creator';
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url == "" || url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'role', 'createdAt']) &&
+             data.uid == request.auth.uid &&
+             data.role in ['user', 'creator', 'admin'] &&
+             (data.role != 'admin' || isAdmin()) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+             (!('profilePicUrl' in data) || isValidUrl(data.profilePicUrl)) &&
+             (!('externalLinks' in data) || (data.externalLinks is list && data.externalLinks.size() <= 5)) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 50)) &&
+             (!('viewCount' in data) || data.viewCount is number) &&
+             (!('piWalletAddress' in data) || (data.piWalletAddress is string && (data.piWalletAddress == "" || data.piWalletAddress.matches("^G[A-Z2-7]{55}$"))));
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll(['uid', 'role', 'createdAt']) &&
+             data.role in ['user', 'creator', 'admin'] &&
+             !('email' in data) && !('piWalletAddress' in data) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+             (!('profilePicUrl' in data) || isValidUrl(data.profilePicUrl)) &&
+             (!('externalLinks' in data) || (data.externalLinks is list && data.externalLinks.size() <= 5)) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 50)) &&
+             (!('viewCount' in data) || data.viewCount is number);
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['title', 'price', 'creatorId', 'description', 'category', 'previewUrl', 'downloadUrl', 'type', 'createdAt']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 100 &&
+             data.description is string && data.description.size() < 2000 &&
+             data.price is number && data.price >= 0 &&
+             data.creatorId == request.auth.uid &&
+             isValidUrl(data.previewUrl) &&
+             isValidUrl(data.downloadUrl);
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['buyerId', 'productId', 'amount', 'status', 'createdAt']) &&
+             data.buyerId == request.auth.uid &&
+             data.amount is number && data.amount >= 0 &&
+             data.status in ['pending', 'completed', 'failed'];
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if (isOwner(userId) && isValidUser(request.resource.data) && request.resource.data.role == resource.data.role) || isAdmin();
+    }
+
+    match /profiles/{userId} {
+      allow read: if true;
+      allow create: if isAuthenticated() && isOwner(userId) && isValidProfile(request.resource.data);
+      allow update: if (isOwner(userId) && isValidProfile(request.resource.data)) || 
+                      (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewCount']) && 
+                       request.resource.data.viewCount == resource.data.viewCount + 1);
+    }
+
+    match /products/{productId} {
+      allow read: if true; // Marketplace is public
+      allow create: if isAuthenticated() && (isCreator() || isAdmin()) && isValidProduct(request.resource.data);
+      allow update: if isAuthenticated() && (request.auth.uid == resource.data.creatorId || isAdmin()) && isValidProduct(request.resource.data);
+      allow delete: if isAuthenticated() && (request.auth.uid == resource.data.creatorId || isAdmin());
+    }
+
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.buyerId || isAdmin());
+      allow create: if isAuthenticated() && isValidOrder(request.resource.data);
+      allow update: if isAdmin(); // Only system/admin can update order status
+    }
+    
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
